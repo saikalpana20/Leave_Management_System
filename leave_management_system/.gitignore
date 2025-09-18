@@ -1,0 +1,16 @@
+# Django-specific files to ignore
+__pycache__/
+*.pyc
+.DS_Store
+db.sqlite3
+.env
+.idea/
+/media/
+/static/
+
+# Python virtual environment
+venv/
+env/
+
+# My personal settings, like my secret key
+leave_system/settings.py
