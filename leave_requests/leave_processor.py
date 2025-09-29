@@ -1,40 +1,9 @@
 # leave_requests/leave_processor.py
 
-# ... (your existing code for SentimentIntensityAnalyzer and other functions) ...
-
-def check_attendance_impact(num_days):
-    """
-    Calculates dynamic attendance impact based on a hardcoded total.
-    """
-    # These are hardcoded values for a simple rule-based approach.
-    # You can change them to fit your specific needs.
-    MINIMAL_IMPACT_THRESHOLD = 3
-    MODERATE_IMPACT_THRESHOLD = 7
-    
-    if num_days <= MINIMAL_IMPACT_THRESHOLD:
-        return "Attendance impact is minimal. Leave duration is " + str(num_days) + " days."
-    elif num_days <= MODERATE_IMPACT_THRESHOLD:
-        return "This leave will have a moderate impact. Leave duration is " + str(num_days) + " days."
-    else:
-        return "This leave will have a significant impact. Leave duration is " + str(num_days) + " days."
-
-def process_leave_request(leave_request):
-    # ... (your existing code to set sentiment_score, confidence_score, and category) ...
-
-    # Use AI-driven rules to decide the status
-    # ... (your existing code to set leave_request.status) ...
-    
-    # Now, make the attendance impact dynamic
-    impact_message = check_attendance_impact(leave_request.num_days)
-    leave_request.attendance_impact = impact_message
-    
-    leave_request.save()
-
-    return leave_request
-# leave_requests/leave_processor.py
-
+import os
 from .models import LeaveRequest
 from nltk.sentiment.vader import SentimentIntensityAnalyzer
+
 
 # Initialize the sentiment analyzer
 analyzer = SentimentIntensityAnalyzer()
@@ -51,48 +20,78 @@ def process_reason_for_category(reason):
     else:
         return "Other"
 
-def decide_status_with_ai(sentiment_score, confidence_score):
+def decide_status_with_ai(sentiment_score, confidence_score, document_status):
     """
-    Decides the leave request status based on AI scores.
+    Decides the final leave request status based on AI scores and document validation.
     """
-    # Rule 1: High Confidence and Positive Sentiment -> Approved
+    # Rule 1: If the document is invalid, the request is rejected immediately.
+    if document_status == 'Invalid':
+        return 'Rejected'
+    
+    # Rule 2: High Confidence and Positive Sentiment -> Approved
     if confidence_score > 0.8 and sentiment_score > 0.3:
         return 'Approved'
     
-    # Rule 2: High Confidence and Negative Sentiment -> Rejected
+    # Rule 3: High Confidence and Negative Sentiment -> Rejected
     elif confidence_score > 0.8 and sentiment_score < -0.3:
         return 'Rejected'
-        
-    # Rule 3: Low Confidence (or neutral sentiment) -> Pending for manual review
+    
+    # Rule 4: All other cases, including successful document validation with no strong sentiment, go to Pending for manual review.
     else:
         return 'Pending'
 
+def check_attendance_impact(num_days):
+    """
+    Calculates dynamic attendance impact based on leave duration.
+    """
+    try:
+        num_days = int(num_days)
+    except (ValueError, TypeError):
+        return "Attendance impact could not be calculated."
+
+    if num_days <= 3:
+        return f"Attendance impact is minimal. Leave duration is {num_days} days."
+    elif num_days <= 7:
+        return f"This leave will have a moderate impact. Leave duration is {num_days} days."
+    else:
+        return f"This leave will have a significant impact. Leave duration is {num_days} days."
+
+def validate_document(document):
+    """
+    Simulates an automated document validation process using keywords.
+    """
+    if not document:
+        return 'Invalid'
+
+    file_name = document.name.lower()
+    
+    # Simulate a successful OCR scan by checking for keywords
+    if 'medical' in file_name or 'prescription' in file_name or 'doctor' in file_name:
+        return 'Validated'
+    
+    # A generic file goes to pending
+    return 'Pending'
+
 def process_leave_request(leave_request):
     """
-    Main function to process and analyze the leave request.
+    Main function to process and analyze the entire leave request.
     """
-    # 1. Analyze the reason for sentiment dynamically
+    # 1. Process text-based fields dynamically
     sentiment_result = analyzer.polarity_scores(leave_request.reason_text)
-    sentiment_score = sentiment_result['compound']
-
-    # 2. Assign confidence based on sentiment strength
-    confidence_score = min(1.0, abs(sentiment_score) + 0.5)
-
-    # 3. Categorize the reason
-    category = process_reason_for_category(leave_request.reason_text)
+    leave_request.sentiment_score = sentiment_result['compound']
+    leave_request.confidence_score = min(1.0, abs(leave_request.sentiment_score) + 0.5)
+    leave_request.category = process_reason_for_category(leave_request.reason_text)
+    leave_request.attendance_impact = check_attendance_impact(leave_request.num_days)
     
-    # 4. Use AI-driven rules to decide the status
-    ai_status = decide_status_with_ai(sentiment_score, confidence_score)
+    # 2. Process document-based field dynamically using the automated function
+    leave_request.document_validation_status = validate_document(leave_request.document)
 
-    # 5. Update the LeaveRequest model with the dynamic data
-    leave_request.sentiment_score = sentiment_score
-    leave_request.confidence_score = confidence_score
-    leave_request.category = category
-    leave_request.status = ai_status
+    # 3. Decide the final status based on all dynamic data
+    leave_request.status = decide_status_with_ai(
+        leave_request.sentiment_score,
+        leave_request.confidence_score,
+        leave_request.document_validation_status
+    )
     
-    # A static message for now
-    leave_request.attendance_impact = "Attendance impact is minimal."
-
     leave_request.save()
-
     return leave_request
